@@ -8,6 +8,7 @@ import re
 import urllib.request
 
 import pytest
+from flask import url_for
 from test_checkout import mp, no_carrinho, prod  # noqa: F401  (fixture mp)
 
 from app.extensions import db
@@ -213,6 +214,104 @@ def test_retirada_continua_sem_frete_com_o_melhor_envio_ligado(client_cliente, m
     client_cliente.post("/checkout/confirmar", data={"token": token, "entrega": "retirada"})
     pedido = Pedido.query.one()
     assert pedido.entrega_tipo == "retirada" and pedido.frete_centavos == 0 and pedido.frete_servico is None
+
+
+# ---------- Frete grátis a partir de um valor ----------
+
+def opcoes_exemplo():
+    return [melhorenvio.OpcaoFrete(id=1, nome="PAC", empresa="Correios", preco_centavos=2345, prazo_dias=9),
+            melhorenvio.OpcaoFrete(id=2, nome="SEDEX", empresa="Correios", preco_centavos=3990, prazo_dias=4)]
+
+
+def test_o_minimo_padrao_do_frete_gratis_e_r300(app):
+    assert app.config["FRETE_GRATIS_MINIMO_CENTAVOS"] == 30000 and melhorenvio.frete_gratis_minimo() == 30000
+
+
+@pytest.mark.parametrize("valor, esperado", [("45000", 45000), ("0", 0), ("", 30000), ("abc", 30000), ("-5", 0)])
+def test_minimo_do_frete_gratis_vem_do_env(monkeypatch, valor, esperado):
+    import config
+    monkeypatch.setenv("FRETE_GRATIS_MINIMO_CENTAVOS", valor)
+    assert config._centavos_env("FRETE_GRATIS_MINIMO_CENTAVOS", 30000) == esperado
+
+
+def test_abaixo_do_minimo_o_frete_nao_muda(app):
+    opcoes = opcoes_exemplo()
+    assert melhorenvio.aplicar_frete_gratis(opcoes, 29999) is opcoes
+
+
+def test_no_minimo_a_opcao_mais_barata_sai_de_graca_e_as_outras_cobram_a_diferenca(app):
+    opcoes = melhorenvio.aplicar_frete_gratis(opcoes_exemplo(), 30000)
+    assert [(o.rotulo, o.preco_centavos, o.preco_cheio_centavos, o.gratis) for o in opcoes] == [
+        ("Correios PAC", 0, 2345, True), ("Correios SEDEX", 1645, 3990, False)]
+
+
+def test_regra_desligada_ou_sem_opcoes_nao_faz_nada(app):
+    app.config["FRETE_GRATIS_MINIMO_CENTAVOS"] = 0
+    opcoes = opcoes_exemplo()
+    assert melhorenvio.aplicar_frete_gratis(opcoes, 10**9) is opcoes
+    app.config["FRETE_GRATIS_MINIMO_CENTAVOS"] = 30000
+    assert melhorenvio.aplicar_frete_gratis([], 10**9) == []
+
+
+def test_resumo_abaixo_do_minimo_avisa_quanto_falta(client_cliente, me):
+    app = client_cliente.application
+    app.config["FRETE_GRATIS_MINIMO_CENTAVOS"] = 20000
+    com_endereco()
+    no_carrinho(client_cliente, 2)  # R$ 110,00
+    html, _ = resumo_casa(client_cliente)
+    assert "Frete grátis em compras a partir de R$ 200,00" in html and "Faltam R$ 90,00" in html
+    assert "R$ 23,45" in html and "Grátis" not in html.split("opcoes-frete")[1]
+
+
+def test_resumo_a_partir_do_minimo_mostra_frete_gratis(client_cliente, me):
+    client_cliente.application.config["FRETE_GRATIS_MINIMO_CENTAVOS"] = 11000
+    com_endereco()
+    no_carrinho(client_cliente, 2)  # R$ 110,00 = o mínimo
+    html, _ = resumo_casa(client_cliente)
+    assert "Frete grátis neste pedido" in html
+    assert "Grátis" in html.split("opcoes-frete")[1]
+    assert "R$ 16,45" in html  # SEDEX: só a diferença para o PAC
+    assert "R$ 39,90" in html  # o preço cheio aparece riscado
+
+
+def test_pedido_com_frete_gratis_nao_cobra_frete(client_cliente, me, mp):  # noqa: F811
+    client_cliente.application.config["FRETE_GRATIS_MINIMO_CENTAVOS"] = 11000
+    com_endereco()
+    no_carrinho(client_cliente, 2)
+    _, token = resumo_casa(client_cliente)
+    r = confirmar(client_cliente, token, servico="1")
+    assert r.status_code == 303
+    pedido = Pedido.query.one()
+    assert pedido.entrega_tipo == "entrega" and pedido.frete_centavos == 0
+    assert pedido.total_centavos == 11000 and pedido.frete_servico == "Correios PAC"
+    assert all(item["id"] != "frete" for item in mp.preferencias()[0]["corpo"]["items"])  # Mercado Pago: sem item de R$ 0
+    with client_cliente.application.test_request_context():
+        url = url_for("cliente.pedido", pedido_id=pedido.id)
+    pagina = client_cliente.get(url).get_data(as_text=True)
+    assert "Grátis" in pagina and "Grátis (retirada)" not in pagina
+
+
+def test_pedido_com_frete_gratis_e_opcao_mais_rapida_paga_so_a_diferenca(client_cliente, me, mp):  # noqa: F811
+    client_cliente.application.config["FRETE_GRATIS_MINIMO_CENTAVOS"] = 11000
+    com_endereco()
+    no_carrinho(client_cliente, 2)
+    _, token = resumo_casa(client_cliente)
+    r = confirmar(client_cliente, token, servico="2")
+    assert r.status_code == 303
+    pedido = Pedido.query.one()
+    assert pedido.frete_centavos == 1645 and pedido.total_centavos == 11000 + 1645
+    assert pedido.frete_servico == "Correios SEDEX"
+    assert {"id": "frete", "title": "Frete", "quantity": 1, "unit_price": 16.45, "currency_id": "BRL"} \
+        in mp.preferencias()[0]["corpo"]["items"]
+
+
+def test_abaixo_do_minimo_o_pedido_paga_o_frete_inteiro(client_cliente, me, mp):  # noqa: F811
+    client_cliente.application.config["FRETE_GRATIS_MINIMO_CENTAVOS"] = 20000
+    com_endereco()
+    no_carrinho(client_cliente, 2)  # R$ 110,00 < R$ 200,00
+    _, token = resumo_casa(client_cliente)
+    r = confirmar(client_cliente, token, servico="1")
+    assert r.status_code == 303 and Pedido.query.one().frete_centavos == 2345
 
 
 # ---------- Endereço volta para o checkout ----------

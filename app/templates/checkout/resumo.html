@@ -54,7 +54,10 @@
               <input type="radio" name="servico" value="{{ opcao.id }}" data-frete="{{ opcao.preco_centavos }}" required{% if loop.first %} checked{% endif %}>
               <span class="opcao-frete__nome">{{ opcao.rotulo }}
                 {% if opcao.prazo_dias %}<small>até {{ opcao.prazo_dias }} {{ 'dia útil' if opcao.prazo_dias == 1 else 'dias úteis' }}</small>{% endif %}</span>
-              <strong class="opcao-frete__preco">{{ opcao.preco_centavos | brl }}</strong>
+              <strong class="opcao-frete__preco">
+                {% if opcao.preco_cheio_centavos and opcao.preco_cheio_centavos != opcao.preco_centavos %}<s class="preco__antigo">{{ opcao.preco_cheio_centavos | brl }}</s> {% endif %}
+                {% if opcao.gratis %}Grátis{% else %}{{ opcao.preco_centavos | brl }}{% endif %}
+              </strong>
             </label>
           {% endfor %}
         </fieldset>
@@ -62,6 +65,17 @@
     {% else %}
       <p>Cadastre o endereço de entrega para calcularmos o frete.</p>
       <p><a class="botao botao--sec" href="{{ url_for('cliente.endereco', next=url_for('checkout.resumo', entrega='casa')) }}">Cadastrar endereço</a></p>
+    {% endif %}
+
+    {# Frete grátis: a regra e o valor vêm do servidor (frete_gratis_minimo_centavos; 0 = sem regra) #}
+    {% if em_casa and frete_gratis_minimo_centavos and not erro_frete %}
+      {% if subtotal_centavos >= frete_gratis_minimo_centavos %}
+        <p class="ajuda checkout__frete-gratis">Frete grátis neste pedido: a opção mais barata não custa nada
+          (as outras cobram só a diferença).</p>
+      {% else %}
+        <p class="ajuda checkout__frete-gratis">Frete grátis em compras a partir de {{ frete_gratis_minimo_centavos | brl }}.
+          Faltam {{ (frete_gratis_minimo_centavos - subtotal_centavos) | brl }}.</p>
+      {% endif %}
     {% endif %}
 
     <div class="checkout__campo">
@@ -91,7 +105,7 @@
     <dl class="totais" data-subtotal="{{ subtotal_centavos }}">
       {% if em_casa %}
         <dt>Produtos</dt><dd>{{ subtotal_centavos | brl }}</dd>
-        <dt>Frete</dt><dd data-frete-valor>{{ frete_inicial | brl if opcoes_frete else '—' }}</dd>
+        <dt>Frete</dt><dd data-frete-valor>{% if not opcoes_frete %}—{% elif frete_inicial == 0 %}Grátis{% else %}{{ frete_inicial | brl }}{% endif %}</dd>
       {% else %}
         <dt>Retirada</dt><dd>Grátis</dd>
       {% endif %}

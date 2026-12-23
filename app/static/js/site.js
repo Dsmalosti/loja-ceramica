@@ -79,7 +79,7 @@
         var marcado = document.querySelector('input[name="servico"]:checked');
         var frete = marcado ? Number(marcado.dataset.frete) : 0;
         var campoFrete = totais.querySelector('[data-frete-valor]');
-        if (campoFrete) campoFrete.textContent = reais.format(frete / 100);
+        if (campoFrete) campoFrete.textContent = frete === 0 ? 'Grátis' : reais.format(frete / 100);
         totais.querySelector('[data-total]').textContent = reais.format((Number(totais.dataset.subtotal) + frete) / 100);
       };
       fretes.forEach(function (f) { f.addEventListener('change', atualizarTotal); });

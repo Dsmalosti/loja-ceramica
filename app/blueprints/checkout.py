@@ -5,6 +5,8 @@ Preço, frete e total são calculados no servidor.
 
 [back/melhor-envio] Entrega em casa com frete do Melhor Envio, quando o .env tem o token. O frete é
 cotado no resumo e cotado DE NOVO ao confirmar: o preço nunca vem do formulário. Sem token, só retirada.
+Frete grátis: a partir de FRETE_GRATIS_MINIMO_CENTAVOS em produtos, a opção mais barata sai de graça
+(melhorenvio.aplicar_frete_gratis). O desconto também é calculado no servidor, nas duas cotações.
 """
 import secrets
 
@@ -60,7 +62,8 @@ def resumo():
     endereco = _endereco() if modo == "casa" else None
     opcoes, erro_frete = [], None
     if endereco:
-        opcoes, erro_frete = melhorenvio.cotar_sem_erro(endereco.cep, linhas)
+        # Frete grátis (a partir do mínimo) é aplicado aqui e na confirmação, com o subtotal do servidor
+        opcoes, erro_frete = melhorenvio.cotar_sem_erro(endereco.cep, linhas, subtotal)
     session[CHAVE_FRETES_VISTOS] = {str(o.id): o.preco_centavos for o in opcoes}
     return render_template(
         "checkout/resumo.html",
@@ -74,6 +77,7 @@ def resumo():
         endereco=endereco,
         opcoes_frete=opcoes,
         erro_frete=erro_frete,
+        frete_gratis_minimo_centavos=melhorenvio.frete_gratis_minimo(),
     )
 
 
@@ -125,7 +129,7 @@ def confirmar():
             flash("Cadastre o endereço de entrega para calcular o frete.", "erro")
             return redirect(voltar)
         escolhido = request.form.get("servico", "")
-        opcoes, erro_frete = melhorenvio.cotar_sem_erro(endereco.cep, linhas)
+        opcoes, erro_frete = melhorenvio.cotar_sem_erro(endereco.cep, linhas, subtotal)
         opcao = next((o for o in opcoes if str(o.id) == escolhido), None)
         if erro_frete or opcao is None:
             flash(erro_frete or "Escolha uma das opções de frete.", "erro")

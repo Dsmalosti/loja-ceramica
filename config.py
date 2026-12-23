@@ -6,6 +6,14 @@ basedir = os.path.abspath(os.path.dirname(__file__))
 load_dotenv(os.path.join(basedir, ".env"), override=True)
 
 
+def _centavos_env(nome, padrao):
+    """Valor inteiro (em centavos) vindo do .env. Vazio ou inválido usa o padrão; 0 desliga a regra."""
+    try:
+        return max(0, int(os.environ.get(nome, "").strip() or padrao))
+    except ValueError:
+        return padrao
+
+
 def _database_url():
     url = os.environ.get("DATABASE_URL")
     if not url:
@@ -82,6 +90,9 @@ class Config:
     MELHOR_ENVIO_USER_AGENT = os.environ.get("MELHOR_ENVIO_USER_AGENT", "")
     # Opcional: ids dos serviços separados por vírgula (ex.: "1,2" = PAC e SEDEX). Vazio = todos os da conta.
     MELHOR_ENVIO_SERVICOS = os.environ.get("MELHOR_ENVIO_SERVICOS", "")
+    # Frete grátis: pedido com produtos a partir deste valor (em centavos) não paga a opção mais barata
+    # (a Julia absorve esse custo; as outras opções cobram só a diferença). 0 desliga a regra.
+    FRETE_GRATIS_MINIMO_CENTAVOS = _centavos_env("FRETE_GRATIS_MINIMO_CENTAVOS", 30000)
     APP_ENV = os.environ.get("APP_ENV", "development")
 
 
@@ -123,6 +134,8 @@ class TestingConfig(Config):
     MELHOR_ENVIO_TOKEN = ""
     MELHOR_ENVIO_CEP_ORIGEM = ""
     MELHOR_ENVIO_USER_AGENT = ""
+    # Fixo: os testes não dependem do .env de quem roda (os testes do frete grátis ajustam o valor)
+    FRETE_GRATIS_MINIMO_CENTAVOS = 30000
 
 
 config_by_name = {
