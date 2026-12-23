@@ -147,7 +147,7 @@ Painel: `/admin/promocoes` (`promocoes_lista.html`: `promocoes`), `/admin/promoc
 
 | Rota | Template | Variáveis |
 |---|---|---|
-| `/checkout/` (exige login) | `checkout/resumo.html` | `linhas` (como no carrinho), `subtotal_centavos`, `token` (uso único), `pagamento_disponivel`, `telefone` (WhatsApp salvo na conta; o campo `telefone` é obrigatório no POST), [back/melhor-envio] `entrega_disponivel`, `modo` (`retirada` ou `casa`), `endereco`, `opcoes_frete` (cada uma com `.id`, `.rotulo`, `.preco_centavos`, `.prazo_dias`), `erro_frete`. POST: `entrega` e `servico` (id) |
+| `/checkout/` (exige login) | `checkout/resumo.html` | `linhas` (como no carrinho), `subtotal_centavos`, `token` (uso único), `pagamento_disponivel`, `telefone` (WhatsApp salvo na conta; o campo `telefone` é obrigatório no POST), [back/melhor-envio] `entrega_disponivel`, `modo` (`retirada` ou `casa`), `endereco`, `opcoes_frete` (cada uma com `.id`, `.rotulo`, `.preco_centavos`, `.prazo_dias`, `.gratis`, `.preco_cheio_centavos`; com frete grátis a mais barata vem com `.preco_centavos` 0 e `.gratis` verdadeiro, e as outras só com a diferença), `erro_frete`, `frete_gratis_minimo_centavos` (0 = sem regra de frete grátis). POST: `entrega` e `servico` (id) |
 | `POST /checkout/confirmar` | (redireciona pro Mercado Pago) | campos `token`, `entrega` (`retirada` ou `entrega`), `csrf_token` |
 | `POST /checkout/pagar/<pedido_id>` | (redireciona pro Mercado Pago) | botão "Pagar agora" de pedido aguardando |
 | `/checkout/retorno/<pedido_id>` | `checkout/retorno.html` | `pedido` (status já confirmado com o Mercado Pago) |
